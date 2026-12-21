@@ -14,6 +14,10 @@ used to compute and check output_sha256.
     python -m tools.apply_patch SNC0001V1819W.upf -o SNC0001V1819W_cm600.upf \\
         --patch patches/cm600_v1819w.sncpatch.json
 
+The same script gives the CM300 recipe (stock SNC0011V1819W.upf, same range check in the cave):
+
+    python -m tools.make_cm600_patch SNC0011V1819W.upf -o patches/cm300_v1819w.sncpatch.json
+
 Checks: the CM110 patch reproduces its own output_sha256 first, then the CM600 image differs
 from it only in the 124 rewritten bytes and the header checksum.
 """
