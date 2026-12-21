@@ -186,14 +186,34 @@ def canvas_to_image(cal, skew, x, y):
     return _inverse(cal)(*skew.to_machine(x, y))
 
 
-def scan_limits(geometry, cal, skew, wide, matedge_y):
+# The mat stops feeding at the end of the kind's own window (+ the wide margin): past it the
+# sensor keeps reading while the mat stands still, so the image ends in repeated lines (vertical
+# streaks). Seen on a CM300 with a 12x12 mat: a scan to the mat's trailing edge (grid + 54 mm)
+# was streaked from just after the grid. The CM600 doc above assumed the rollers still hold the
+# mat there. Set to None to get the old behaviour (the mat's trailing edge).
+FEED_END_MARGIN_300 = 64      # lines of 300 dpi allowed past the kind's window (= wide margin)
+
+
+def feed_end_units(kind, wide):
+    """Last frame row (0.01 mm) the machine feeds the mat to for this mat kind, or None."""
+    if kind is None or FEED_END_MARGIN_300 is None:
+        return None
+    ylen = matlib.MAT_Y_LEN.get(kind, 29880)
+    return ylen + (int(round(FEED_END_MARGIN_300 * 2540 / 300)) if wide else 0)
+
+
+def scan_limits(geometry, cal, skew, wide, matedge_y, kind=None):
     """The frame rectangle (x0, x1, y0, y1) in 0.01 mm the scanner can reach (module doc):
     geometry = the mat profile's MatGeometry (its trailing edge), wide = full sensor allowed,
-    matedge_y = Y counter of the mat edge at the sensor (matedge_units)."""
+    matedge_y = Y counter of the mat edge at the sensor (matedge_units), kind = the mat kind
+    the machine is told is loaded (caps the bottom at what the machine feeds)."""
     x0, x1 = WIDE_X if wide else (0, STOCK_X_LEN)
     y0 = -int(back_max_units(matedge_y) * 2540 / 1800)
     mx0, _my0, mx1, my1 = geometry.mat
     y1 = int(max(canvas_to_image(cal, skew, x, my1)[1] for x in (mx0, mx1)) * 100)
+    cap = feed_end_units(kind, wide)
+    if cap is not None:
+        y1 = min(y1, cap)
     return (x0, x1, y0, max(y0 + 100, y1))
 
 

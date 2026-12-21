@@ -274,7 +274,8 @@ class ScanPanel(QtWidgets.QWidget):
         """What the scanner can reach (frame 0.01 mm), with or without the full sensor."""
         return scanlib.scan_limits(self.geo, self.cal, self.skew,
                                    self.settings.wide if wide is None else wide,
-                                   scanlib.matedge_units(self.profile.feed_depth_mm()))
+                                   scanlib.matedge_units(self.profile.feed_depth_mm()),
+                                   kind=self.profile.spoof_kind)
 
     def window(self):
         return scanlib.box_to_window(scanlib.box_canvas(self.settings.box, self.geo),

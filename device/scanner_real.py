@@ -30,6 +30,19 @@ import time
 
 from core.userdata import documents_dir, user_dir   # noqa: F401  (documents_dir: old import site)
 
+
+def _dbg(msg):
+    """Diagnostic trace of the scan geometry and mat return, written to
+    Documents/SnowCut/scan_debug.log only when the environment variable SNOWCUT_SCAN_DEBUG is
+    set (never raises)."""
+    if not os.environ.get("SNOWCUT_SCAN_DEBUG"):
+        return
+    try:
+        with open(os.path.join(user_dir(), "scan_debug.log"), "a", encoding="utf-8") as f:
+            f.write("%s  %s\n" % (time.strftime("%Y-%m-%d %H:%M:%S"), msg))
+    except Exception:
+        pass
+
 try:
     _d = os.path.join(os.path.dirname(__file__), "..", "pc-driver")
     if os.path.isdir(_d):
@@ -244,6 +257,8 @@ class RealScanner:
                               "the area down, or reload the mat with this profile's feed depth."
                               % (short * 25.4 / 1800))
             w, h, c0, r0 = req["width"], req["lines"], req["col0"], req["row0"]
+            _dbg("custom scan: mat_kind=%s dpi=%s window=%s back_max=%s req=%s"
+                 % (self.mat_kind, self.scan_dpi, window, back_max, req))
             rect, wide, back = req["rect"], req["wide"], req["back"]
             self._window = window
             self._est_duration = max(8.0, 15.0 * h / 3529.0 * self.scan_dpi / 300.0 + 5.0)
@@ -268,10 +283,22 @@ class RealScanner:
 
     def _restore_selection(self):
         if self._custom_token is not None and self.dev is not None:
-            try:
-                fw_scan_custom_restore(self.dev, self._custom_token)
-            except Exception:
-                pass
+            # The scan start was moved back for this scan: the mat has to be fed back to the
+            # stock start and c48 restored, or it stays parked where the scan started. Try a
+            # few times (the machine may still be finishing its return) and trace what happens.
+            shifted = bool(self._custom_token.get("y_shift"))
+            for attempt in range(1, 7):
+                try:
+                    if shifted:
+                        _dbg("restore %d: before %s" % (attempt, fw_mat_snapshot(self.dev)))
+                    done = fw_scan_custom_restore(self.dev, self._custom_token)
+                    if shifted:
+                        _dbg("restore %d: done=%s after %s" % (attempt, done, fw_mat_snapshot(self.dev)))
+                    if done:
+                        break
+                except Exception as e:
+                    _dbg("restore %d: error %r" % (attempt, e))
+                time.sleep(1.0)
             self._custom_token = None
         if self._saved_sel is not None and self.dev is not None:
             try:
@@ -319,8 +346,9 @@ class RealScanner:
             pass
         self._drop_dev()
         raise RuntimeError("The scan image is at 0x%08x, outside the memory the firmware can read, "
-                           "so it was not downloaded. On a CM600, install the firmware patched "
-                           "with patches/cm600_v1819w.sncpatch.json." % self._image_ptr)
+                           "so it was not downloaded. On a CM600 or CM300, install the firmware patched "
+                           "with patches/cm600_v1819w.sncpatch.json or patches/cm300_v1819w.sncpatch.json."
+                           % self._image_ptr)
 
     def _drop_dev(self):
         """Release the USB handle (the machine is free for other operations)."""
@@ -392,6 +420,7 @@ class RealScanner:
             if not (info["ptr"] and info["len"]):
                 raise IOError("The scan finished but the machine returned no image.")
             self._image_ptr, self._image_len = info["ptr"], info["len"]
+            _dbg("scan done: image ptr=0x%08x len=%d meta=%s" % (self._image_ptr, self._image_len, self.result_meta))
             self._scan_info = info
             self._restore_selection()
             self._drop_dev()                    # fetch / fetch_data open their own
